@@ -1,0 +1,3 @@
+"""
+Core Package - Shared Components
+"""
