@@ -23,6 +23,8 @@ from app.modules.models.routes import router as models_router
 from app.modules.embedding_models.routes import router as embedding_models_router
 from app.modules.system import router as system_router
 from app.modules.system.file_processing_routes import router as file_processing_router
+from app.modules.chat_database import router as chat_database_router
+from app.modules.chat_database.enhanced_routes import router as enhanced_chat_database_router
 
 
 @asynccontextmanager
@@ -172,6 +174,8 @@ app.include_router(system_router, prefix=settings.API_V1_PREFIX)
 app.include_router(models_router, prefix=settings.API_V1_PREFIX)
 app.include_router(embedding_models_router, prefix=settings.API_V1_PREFIX)
 app.include_router(file_processing_router, prefix=settings.API_V1_PREFIX)
+app.include_router(chat_database_router, prefix=settings.API_V1_PREFIX + "/chat-database")
+app.include_router(enhanced_chat_database_router, prefix=settings.API_V1_PREFIX + "/chat-database/enhanced")
 
 
 # ==================== Run Application ====================

@@ -26,14 +26,14 @@ class AuthService:
     @staticmethod
     def normalize_user_roles_and_statuses(db: Session) -> None:
         """One-time data fix: map legacy roles/statuses to the new enums.
-        - SUPER_ADMIN -> ADMIN
+        - ADMIN role for admin users
         - GUEST -> USER
         - SUSPENDED/PENDING -> INACTIVE
         """
         # Use low-level driver SQL to bypass enum coercion
         conn = db.connection()
         try:
-            conn.exec_driver_sql("UPDATE users SET role='ADMIN' WHERE role='SUPER_ADMIN'")
+            # No need to update SUPER_ADMIN as it doesn't exist in current schema
             conn.exec_driver_sql("UPDATE users SET role='USER' WHERE role='GUEST'")
             conn.exec_driver_sql("UPDATE users SET status='INACTIVE' WHERE status IN ('SUSPENDED','PENDING')")
             db.commit()
