@@ -25,6 +25,7 @@ export const DatabaseChatPage: React.FC = () => {
     executeQuery,
     processNaturalLanguage,
     fetchSessionQueries,
+    testConnection,
     extractSchemaManually,
     extractTableSchemaManually,
   } = useChatDatabaseStore();
@@ -47,6 +48,16 @@ export const DatabaseChatPage: React.FC = () => {
       fetchSessionQueries(currentSession.id);
     }
   }, [currentSession, fetchSessionQueries]);
+
+  const handleTestConnection = async (data: CreateDatabaseSessionRequest) => {
+    try {
+      const result = await testConnection(data);
+      return result;
+    } catch (error) {
+      console.error('Failed to test connection:', error);
+      throw error;
+    }
+  };
 
   const handleCreateSession = async (data: CreateDatabaseSessionRequest) => {
     try {
@@ -102,7 +113,20 @@ export const DatabaseChatPage: React.FC = () => {
       
     } catch (error) {
       console.error('Failed to extract schema manually:', error);
-      alert('Failed to extract schema. Please try again.');
+      
+      // Show more specific error message
+      let errorMessage = 'Failed to extract schema. Please try again.';
+      if (error instanceof Error) {
+        if (error.message.includes('No connection found')) {
+          errorMessage = 'Database connection not found. Please check your database session configuration.';
+        } else if (error.message.includes('Failed to query Ollama')) {
+          errorMessage = 'AI model is not available. Please check your Ollama configuration.';
+        } else if (error.message.includes('timeout')) {
+          errorMessage = 'Request timed out. Please try again.';
+        }
+      }
+      
+      alert(errorMessage);
     }
   };
 
@@ -502,6 +526,7 @@ export const DatabaseChatPage: React.FC = () => {
           onSubmit={handleCreateSession}
           onCancel={() => setShowSessionForm(false)}
           loading={loading}
+          onTestConnection={handleTestConnection}
         />
       )}
 
@@ -522,6 +547,7 @@ export const DatabaseChatPage: React.FC = () => {
             }
           }}
           loading={loading}
+          onTestConnection={handleTestConnection}
         />
       )}
 

@@ -32,7 +32,9 @@ class ManualSchemaExtractor:
                 
                 if not connection:
                     logger.error(f"No database connection found for session {session_id}")
-                    return {}
+                    logger.info(f"Attempting fallback schema extraction for session {session_id}")
+                    # Try to create a fallback schema extraction without real database connection
+                    return await self._create_fallback_schema_extraction(session_id, database_info)
                 
                 # Use the advanced schema manager to get real schema data
                 # Create a minimal RAG service for schema introspection
@@ -54,15 +56,26 @@ class ManualSchemaExtractor:
                 schema_data = self._parse_ollama_response(response, database_info)
                 schema_data = self._enhance_with_real_schema_data(schema_data, real_schema_data)
                 
+                # Ensure the final result is JSON serializable
+                final_result = self._make_json_serializable(schema_data)
+                
                 logger.info(f"Schema extracted for session {session_id} using Ollama model {self.default_model}")
-                return schema_data
+                return final_result
                 
             finally:
                 db.close()
             
         except Exception as e:
             logger.error(f"Failed to extract schema with Ollama: {e}")
-            return {}
+            # Return a more detailed error response
+            return {
+                "session_id": session_id,
+                "extraction_method": "ollama_manual_error",
+                "error": str(e),
+                "error_type": type(e).__name__,
+                "database_connection": "failed",
+                "fallback_reason": f"Error in schema extraction: {str(e)}"
+            }
     
     def _prepare_schema_context(self, database_info: Dict[str, Any]) -> str:
         """Prepare context information for schema extraction."""
@@ -138,14 +151,34 @@ class ManualSchemaExtractor:
         
         return "\n".join(context_parts)
     
+    def _make_json_serializable(self, obj):
+        """Convert any object to JSON-serializable format."""
+        if obj is None:
+            return None
+        elif isinstance(obj, (str, int, float, bool)):
+            return obj
+        elif isinstance(obj, dict):
+            return {str(k): self._make_json_serializable(v) for k, v in obj.items()}
+        elif isinstance(obj, (list, tuple)):
+            return [self._make_json_serializable(item) for item in obj]
+        elif hasattr(obj, '__dict__'):
+            # Convert objects with __dict__ to dictionaries
+            return self._make_json_serializable(obj.__dict__)
+        else:
+            # Convert everything else to string
+            return str(obj)
+    
     def _enhance_with_real_schema_data(self, ai_schema_data: Dict[str, Any], real_schema_data: Dict[str, Any]) -> Dict[str, Any]:
         """Enhance AI-generated schema data with real database information."""
         try:
+            # Ensure all data is JSON serializable
+            serializable_real_data = self._make_json_serializable(real_schema_data)
+            
             enhanced_data = {
                 **ai_schema_data,
-                "real_schema_data": real_schema_data,
-                "database_type": real_schema_data.get('database_type'),
-                "introspected_at": real_schema_data.get('introspected_at'),
+                "real_schema_data": serializable_real_data,
+                "database_type": str(real_schema_data.get('database_type', '')),
+                "introspected_at": str(real_schema_data.get('introspected_at', '')),
                 "extraction_method": "ollama_manual_with_real_data"
             }
             
@@ -162,12 +195,15 @@ class ManualSchemaExtractor:
                             break
                     
                     if real_table_data:
+                        # Ensure all real table data is serializable
+                        serializable_real_table = self._make_json_serializable(real_table_data)
+                        
                         enhanced_tables[table_name] = {
                             **ai_table_info,
-                            "real_columns": real_table_data.get('columns', []),
-                            "real_relationships": real_table_data.get('relationships', []),
-                            "real_sample_data": real_table_data.get('sample_data', []),
-                            "table_type": real_table_data.get('table_type', 'BASE TABLE'),
+                            "real_columns": serializable_real_table.get('columns', []),
+                            "real_relationships": serializable_real_table.get('relationships', []),
+                            "real_sample_data": serializable_real_table.get('sample_data', []),
+                            "table_type": str(real_table_data.get('table_type', 'BASE TABLE')),
                             "is_active": True
                         }
                     else:
@@ -180,6 +216,47 @@ class ManualSchemaExtractor:
         except Exception as e:
             logger.error(f"Failed to enhance with real schema data: {e}")
             return ai_schema_data
+    
+    async def _create_fallback_schema_extraction(self, session_id: str, database_info: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a fallback schema extraction when database connection is not available."""
+        try:
+            logger.info(f"Creating fallback schema extraction for session {session_id}")
+            
+            # Create a basic context from database info
+            context = self._prepare_schema_context(database_info)
+            
+            # Create prompt for schema extraction
+            prompt = self._create_schema_extraction_prompt(context)
+            
+            # Use Ollama to analyze the database structure
+            response = await self._query_ollama_for_schema(prompt)
+            
+            # Parse the response
+            schema_data = self._parse_ollama_response(response, database_info)
+            
+            # Add fallback metadata
+            schema_data.update({
+                "extraction_method": "ollama_manual_fallback",
+                "database_connection": "not_available",
+                "fallback_reason": "No database connection found",
+                "session_id": session_id
+            })
+            
+            # Ensure fallback result is JSON serializable
+            final_fallback_result = self._make_json_serializable(schema_data)
+            
+            logger.info(f"Fallback schema extraction completed for session {session_id}")
+            return final_fallback_result
+            
+        except Exception as e:
+            logger.error(f"Failed to create fallback schema extraction: {e}")
+            return {
+                "session_id": session_id,
+                "extraction_method": "ollama_manual_error",
+                "error": str(e),
+                "database_connection": "not_available",
+                "fallback_reason": "Error in fallback extraction"
+            }
     
     def _create_schema_extraction_prompt(self, context: str) -> str:
         """Create a comprehensive prompt for schema extraction."""
@@ -261,6 +338,8 @@ Provide a detailed, professional analysis that would help users understand and q
                 
         except Exception as e:
             logger.error(f"Failed to query Ollama for schema: {e}")
+            logger.error(f"Ollama error type: {type(e).__name__}")
+            logger.error(f"Ollama error details: {str(e)}")
             return ""
     
     def _parse_ollama_response(self, response: str, database_info: Dict[str, Any]) -> Dict[str, Any]:

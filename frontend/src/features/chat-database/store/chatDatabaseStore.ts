@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { chatDatabaseApi, DatabaseSession, DatabaseQuery, QueryResult, DatabaseSchema, DatabaseStats } from '../api';
+import { chatDatabaseApi, DatabaseSession, DatabaseQuery, QueryResult, DatabaseSchema, DatabaseStats, CreateDatabaseSessionRequest } from '../api';
 
 interface ChatDatabaseState {
   // State
@@ -33,6 +33,7 @@ interface ChatDatabaseState {
   fetchSessionQueries: (sessionId: string) => Promise<void>;
   fetchSchema: (sessionId: string, tableName?: string) => Promise<void>;
   fetchStats: () => Promise<void>;
+  testConnection: (request: CreateDatabaseSessionRequest) => Promise<any>;
   extractSchemaManually: (sessionId: string) => Promise<any>;
   extractTableSchemaManually: (sessionId: string, tableName: string) => Promise<any>;
 }
@@ -215,6 +216,21 @@ export const useChatDatabaseStore = create<ChatDatabaseState>((set, get) => ({
     } catch (error: any) {
       set({ 
         error: error.response?.data?.detail || 'Failed to fetch stats',
+        loading: false 
+      });
+      throw error;
+    }
+  },
+
+  testConnection: async (request: CreateDatabaseSessionRequest) => {
+    try {
+      set({ loading: true, error: null });
+      const result = await chatDatabaseApi.testConnection(request);
+      set({ loading: false });
+      return result;
+    } catch (error: any) {
+      set({ 
+        error: error.response?.data?.detail || 'Failed to test database connection',
         loading: false 
       });
       throw error;

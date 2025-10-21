@@ -56,6 +56,15 @@ class DatabaseConnectionManager:
     def create_connection(self, session_id: str, config: Dict[str, Any]) -> str:
         """Create and store database connection."""
         try:
+            # Debug: Log the configuration structure
+            logger.info(f"Creating connection for session {session_id} with config keys: {list(config.keys())}")
+            
+            # Validate required fields
+            required_fields = ['host', 'port', 'database', 'username', 'password']
+            for field in required_fields:
+                if field not in config:
+                    raise ValueError(f"Missing required field: {field}")
+            
             # Encrypt the configuration
             encrypted_config = self._encrypt_config(config)
             
@@ -67,6 +76,8 @@ class DatabaseConnectionManager:
                 conn_str = f"mysql+pymysql://{config['username']}:{config['password']}@{config['host']}:{config['port']}/{config['database']}"
             else:
                 raise ValueError(f"Unsupported database type: {db_type}")
+            
+            logger.info(f"Testing connection string: {conn_str.replace(config['password'], '***')}")
             
             # Test connection
             engine = create_engine(conn_str, echo=False)
@@ -97,8 +108,14 @@ class DatabaseConnectionManager:
                 db = SessionLocal()
                 session = db.query(DatabaseChatSession).filter(DatabaseChatSession.id == session_id).first()
                 if session:
-                    # Recreate connection
-                    self.create_connection(session_id, session.connection_config)
+                    # Decrypt the connection configuration
+                    if 'encrypted' in session.connection_config:
+                        decrypted_config = self._decrypt_config(session.connection_config['encrypted'])
+                        # Recreate connection with decrypted config
+                        self.create_connection(session_id, decrypted_config)
+                    else:
+                        # Use the connection config directly if not encrypted
+                        self.create_connection(session_id, session.connection_config)
                     db.close()
                 else:
                     raise ValueError(f"Session {session_id} not found in database")
@@ -195,7 +212,7 @@ class NaturalLanguageProcessor:
         }
     
     def process_natural_language(self, query: str, schema_info: List[Dict] = None) -> str:
-        """Convert natural language to SQL."""
+        """Convert natural language to SQL using Ollama."""
         query_lower = query.lower().strip()
         
         # Simple pattern matching for common queries
@@ -204,8 +221,169 @@ class NaturalLanguageProcessor:
             if match:
                 return sql_template.format(*match.groups())
         
-        # If no pattern matches, return a basic SELECT query
-        return f"SELECT * FROM {query_lower.replace(' ', '_')} LIMIT 100"
+        # Use Ollama for complex natural language to SQL conversion
+        return self._convert_with_ollama(query, schema_info)
+    
+    def _convert_with_ollama(self, query: str, schema_info: List[Dict] = None) -> str:
+        """Convert natural language to SQL using Ollama."""
+        try:
+            from app.shared.ollama_client import ollama_client
+            import asyncio
+            
+            # Prepare schema context
+            schema_context = ""
+            if schema_info:
+                schema_context = self._build_schema_context(schema_info)
+            
+            # Create prompt for NL2SQL conversion
+            prompt = self._create_nl2sql_prompt(query, schema_context)
+            
+            # Use Ollama to convert natural language to SQL
+            messages = [
+                {"role": "system", "content": "You are a SQL expert. Convert natural language queries to SQL. Only return the SQL query, no explanations."},
+                {"role": "user", "content": prompt}
+            ]
+            
+            # Run the async function in sync context
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                response = loop.run_until_complete(
+                    ollama_client.generate_chat_response(
+                        messages=messages,
+                        stream=False,
+                        temperature=0.1,
+                        max_tokens=500
+                    )
+                )
+                return response.strip()
+            finally:
+                loop.close()
+                
+        except Exception as e:
+            logger.error(f"Failed to convert natural language to SQL with Ollama: {e}")
+            # Fallback to a safe query
+            return "SELECT 1 as error_message"
+    
+    def _build_schema_context(self, schema_info: List[Dict]) -> str:
+        """Build schema context for NL2SQL conversion."""
+        if not schema_info:
+            return ""
+        
+        context_parts = ["Available tables and columns:"]
+        for table in schema_info:
+            table_name = table.get('table_name', 'unknown')
+            columns = table.get('columns', [])
+            context_parts.append(f"\nTable: {table_name}")
+            for col in columns:
+                col_name = col.get('column_name', 'unknown')
+                col_type = col.get('data_type', 'unknown')
+                context_parts.append(f"  - {col_name} ({col_type})")
+        
+        return "\n".join(context_parts)
+    
+    def _create_nl2sql_prompt(self, query: str, schema_context: str) -> str:
+        """Create prompt for NL2SQL conversion."""
+        return f"""
+Convert this natural language query to SQL:
+
+Query: "{query}"
+
+{schema_context}
+
+Rules:
+1. Only return the SQL query, no explanations
+2. Use proper SQL syntax
+3. If the query is unclear, make reasonable assumptions
+4. Use LIMIT to prevent large result sets
+5. Use proper table and column names from the schema
+
+SQL Query:
+"""
+    
+    def interpret_query_results(self, original_query: str, sql_query: str, results: List[Dict], schema_info: List[Dict] = None) -> str:
+        """Interpret query results and provide natural language summary."""
+        try:
+            from app.shared.ollama_client import ollama_client
+            import asyncio
+            
+            # Prepare results context
+            results_context = self._build_results_context(results)
+            schema_context = self._build_schema_context(schema_info) if schema_info else ""
+            
+            # Create prompt for result interpretation
+            prompt = self._create_result_interpretation_prompt(original_query, sql_query, results_context, schema_context)
+            
+            # Use Ollama to interpret results
+            messages = [
+                {"role": "system", "content": "You are a data analyst. Interpret query results and provide clear, natural language summaries. Be conversational and helpful."},
+                {"role": "user", "content": prompt}
+            ]
+            
+            # Run the async function in sync context
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                response = loop.run_until_complete(
+                    ollama_client.generate_chat_response(
+                        messages=messages,
+                        stream=False,
+                        temperature=0.3,
+                        max_tokens=800
+                    )
+                )
+                return response.strip()
+            finally:
+                loop.close()
+                
+        except Exception as e:
+            logger.error(f"Failed to interpret query results with Ollama: {e}")
+            # Fallback to basic summary
+            return f"Query executed successfully. Found {len(results)} results."
+    
+    def _build_results_context(self, results: List[Dict]) -> str:
+        """Build context from query results."""
+        if not results:
+            return "No results found."
+        
+        # Limit results for context (first 10 rows)
+        limited_results = results[:10]
+        
+        context_parts = [f"Query returned {len(results)} results. Here are the first {len(limited_results)} rows:"]
+        
+        for i, row in enumerate(limited_results, 1):
+            row_data = []
+            for key, value in row.items():
+                row_data.append(f"{key}: {value}")
+            context_parts.append(f"Row {i}: {', '.join(row_data)}")
+        
+        if len(results) > 10:
+            context_parts.append(f"... and {len(results) - 10} more rows")
+        
+        return "\n".join(context_parts)
+    
+    def _create_result_interpretation_prompt(self, original_query: str, sql_query: str, results_context: str, schema_context: str) -> str:
+        """Create prompt for result interpretation."""
+        return f"""
+Based on the following information, provide a natural language summary of the query results:
+
+Original Question: "{original_query}"
+
+SQL Query Executed: {sql_query}
+
+Query Results:
+{results_context}
+
+{schema_context}
+
+Please provide:
+1. A clear answer to the original question
+2. Key insights from the data
+3. Any notable patterns or trends
+4. Summary statistics if relevant
+
+Be conversational and helpful. If there are no results, explain why and suggest what the user might try instead.
+"""
 
 
 class DatabaseChatService:
@@ -215,6 +393,65 @@ class DatabaseChatService:
         self.connection_manager = DatabaseConnectionManager()
         self.query_analyzer = SQLQueryAnalyzer()
         self.nl_processor = NaturalLanguageProcessor()
+    
+    def _make_json_serializable(self, obj):
+        """Convert any object to JSON-serializable format."""
+        if obj is None:
+            return None
+        elif isinstance(obj, (str, int, float, bool)):
+            return obj
+        elif isinstance(obj, dict):
+            return {str(k): self._make_json_serializable(v) for k, v in obj.items()}
+        elif isinstance(obj, (list, tuple)):
+            return [self._make_json_serializable(item) for item in obj]
+        elif hasattr(obj, 'isoformat'):  # Handle datetime/date objects
+            return obj.isoformat()
+        elif hasattr(obj, '__dict__'):
+            # Convert objects with __dict__ to dictionaries
+            return self._make_json_serializable(obj.__dict__)
+        else:
+            # Convert everything else to string
+            return str(obj)
+    
+    def test_connection(self, database_type: DatabaseType, connection_config: Dict[str, Any]) -> Dict[str, Any]:
+        """Test database connection without creating a session."""
+        try:
+            # Create a temporary connection manager for testing
+            temp_manager = DatabaseConnectionManager()
+            
+            # Test the connection
+            temp_session_id = f"test_{int(time.time())}"
+            temp_manager.create_connection(temp_session_id, {**connection_config, 'database_type': database_type.value})
+            
+            # Get the connection and test it
+            connection = temp_manager.get_connection(temp_session_id)
+            if connection:
+                # Test a simple query
+                with connection.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                
+                # Clean up
+                temp_manager.close_connection(temp_session_id)
+                
+                return {
+                    "success": True,
+                    "database_type": database_type.value,
+                    "message": "Connection test successful"
+                }
+            else:
+                return {
+                    "success": False,
+                    "error": "Failed to establish connection",
+                    "database_type": database_type.value
+                }
+                
+        except Exception as e:
+            logger.error(f"Database connection test failed: {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "database_type": database_type.value
+            }
     
     def create_session(self, user_id: str, title: str, description: str, 
                       database_type: DatabaseType, connection_config: Dict[str, Any]) -> DatabaseSessionResponse:
@@ -326,7 +563,7 @@ class DatabaseChatService:
                         execution_time_ms=execution_time,
                         rows_affected=len(data),
                         success=True,
-                        result_data=data[:100] if len(data) > 100 else data,  # Limit stored results
+                        result_data=self._make_json_serializable(data[:100] if len(data) > 100 else data),  # Limit stored results
                     )
                     
                     db.add(query_record)
@@ -334,7 +571,7 @@ class DatabaseChatService:
                     
                     return QueryResult(
                         success=True,
-                        data=data,
+                        data=self._make_json_serializable(data),
                         columns=columns,
                         row_count=len(data),
                         execution_time_ms=execution_time,
@@ -431,7 +668,21 @@ class DatabaseChatService:
             sql_query = self.nl_processor.process_natural_language(natural_language, schema_info)
             
             # Execute the generated SQL
-            return self.execute_query(session_id, sql_query, user_id, max_rows)
+            query_result = self.execute_query(session_id, sql_query, user_id, max_rows)
+            
+            # If query was successful, interpret the results
+            if query_result.success and query_result.data:
+                # Ensure data is JSON serializable for interpretation
+                serializable_data = self._make_json_serializable(query_result.data)
+                interpreted_results = self.nl_processor.interpret_query_results(
+                    natural_language, sql_query, serializable_data, schema_info
+                )
+                
+                # Add interpretation to the result
+                query_result.natural_language_summary = interpreted_results
+                query_result.sql_query = sql_query  # Show the SQL that was executed
+            
+            return query_result
             
         except Exception as e:
             logger.error(f"Natural language processing failed: {e}")

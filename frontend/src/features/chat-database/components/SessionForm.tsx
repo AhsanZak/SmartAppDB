@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { DatabaseConnectionConfig, CreateDatabaseSessionRequest } from '../api';
-import { Database, X, Eye, EyeOff } from 'lucide-react';
+import { CreateDatabaseSessionRequest } from '../api';
+import { Database, X, Eye, EyeOff, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 
 interface SessionFormProps {
   onSubmit: (data: CreateDatabaseSessionRequest) => void;
   onCancel: () => void;
   initialData?: Partial<CreateDatabaseSessionRequest>;
   loading?: boolean;
+  onTestConnection?: (data: CreateDatabaseSessionRequest) => Promise<any>;
 }
 
 export const SessionForm: React.FC<SessionFormProps> = ({
@@ -14,6 +15,7 @@ export const SessionForm: React.FC<SessionFormProps> = ({
   onCancel,
   initialData,
   loading = false,
+  onTestConnection,
 }) => {
   const [formData, setFormData] = useState<CreateDatabaseSessionRequest>({
     title: initialData?.title || '',
@@ -31,10 +33,37 @@ export const SessionForm: React.FC<SessionFormProps> = ({
   });
 
   const [showPassword, setShowPassword] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [connectionTestResult, setConnectionTestResult] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSubmit(formData);
+  };
+
+  const handleTestConnection = async () => {
+    if (!onTestConnection) return;
+    
+    setTestingConnection(true);
+    setConnectionTestResult(null);
+    
+    try {
+      const result = await onTestConnection(formData);
+      setConnectionTestResult({
+        success: true,
+        message: result.message || 'Connection successful!'
+      });
+    } catch (error: any) {
+      setConnectionTestResult({
+        success: false,
+        message: error.response?.data?.detail || error.message || 'Connection failed'
+      });
+    } finally {
+      setTestingConnection(false);
+    }
   };
 
   const handleInputChange = (field: string, value: any) => {
@@ -264,6 +293,53 @@ export const SessionForm: React.FC<SessionFormProps> = ({
                   max="300"
                 />
               </div>
+
+              {/* Test Connection Section */}
+              {onTestConnection && (
+                <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-sm font-medium text-gray-900">Test Connection</h4>
+                    <button
+                      type="button"
+                      onClick={handleTestConnection}
+                      disabled={testingConnection || !formData.connection_config.host || !formData.connection_config.database || !formData.connection_config.username || !formData.connection_config.password}
+                      className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+                    >
+                      {testingConnection ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Testing...
+                        </>
+                      ) : (
+                        'Test Connection'
+                      )}
+                    </button>
+                  </div>
+                  
+                  {connectionTestResult && (
+                    <div className={`flex items-center gap-2 p-3 rounded-md ${
+                      connectionTestResult.success 
+                        ? 'bg-green-50 border border-green-200' 
+                        : 'bg-red-50 border border-red-200'
+                    }`}>
+                      {connectionTestResult.success ? (
+                        <CheckCircle className="w-5 h-5 text-green-600" />
+                      ) : (
+                        <XCircle className="w-5 h-5 text-red-600" />
+                      )}
+                      <span className={`text-sm ${
+                        connectionTestResult.success ? 'text-green-800' : 'text-red-800'
+                      }`}>
+                        {connectionTestResult.message}
+                      </span>
+                    </div>
+                  )}
+                  
+                  <p className="text-xs text-gray-500 mt-2">
+                    Test your database connection before creating the session to ensure all settings are correct.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Actions */}

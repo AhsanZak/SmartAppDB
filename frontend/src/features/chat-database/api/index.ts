@@ -153,6 +153,12 @@ export const chatDatabaseApi = {
     return response.data;
   },
 
+  // Test Database Connection
+  testConnection: async (request: CreateDatabaseSessionRequest): Promise<any> => {
+    const response = await api.post('/chat-database/test-connection', request);
+    return response.data;
+  },
+
   // Manual Schema Extraction
   extractSchemaManually: async (sessionId: string): Promise<any> => {
     const response = await api.post(`/chat-database/sessions/${sessionId}/extract-schema-manual`);

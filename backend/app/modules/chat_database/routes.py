@@ -22,6 +22,87 @@ from app.core.logger import logger
 router = APIRouter()
 
 
+@router.get("/test-ollama")
+async def test_ollama_connection(
+    current_user: User = Depends(get_current_user)
+):
+    """Test Ollama connection for debugging."""
+    try:
+        from app.shared.ollama_client import ollama_client
+        
+        # Test simple Ollama connection
+        messages = [
+            {"role": "system", "content": "You are a helpful assistant."},
+            {"role": "user", "content": "Hello, please respond with 'Ollama is working'"}
+        ]
+        
+        response = await ollama_client.generate_chat_response(
+            messages=messages,
+            stream=False,
+            temperature=0.1,
+            max_tokens=50
+        )
+        
+        return {
+            "success": True,
+            "message": "Ollama connection successful",
+            "response": response,
+            "model": ollama_client.chat_model
+        }
+        
+    except Exception as e:
+        logger.error(f"Ollama test failed: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Ollama connection failed: {str(e)}"
+        )
+
+
+@router.post("/test-connection")
+async def test_database_connection(
+    request: CreateDatabaseSessionRequest,
+    current_user: User = Depends(get_current_user)
+):
+    """Test database connection before creating session."""
+    try:
+        service = DatabaseChatService()
+        
+        # Test the connection without creating a session
+        test_result = service.test_connection(
+            database_type=request.database_type,
+            connection_config=request.connection_config.dict()
+        )
+        
+        if test_result['success']:
+            logger.info(f"Database connection test successful for user {current_user.id}")
+            return {
+                "success": True,
+                "message": "Database connection successful",
+                "database_type": test_result.get('database_type'),
+                "connection_details": {
+                    "host": request.connection_config.host,
+                    "port": request.connection_config.port,
+                    "database": request.connection_config.database,
+                    "username": request.connection_config.username
+                }
+            }
+        else:
+            logger.warning(f"Database connection test failed for user {current_user.id}: {test_result.get('error')}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Database connection failed: {test_result.get('error')}"
+            )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to test database connection: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to test database connection: {str(e)}"
+        )
+
+
 @router.post("/sessions", response_model=DatabaseSessionResponse)
 async def create_database_session(
     request: CreateDatabaseSessionRequest,

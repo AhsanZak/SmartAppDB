@@ -91,6 +91,7 @@ class QueryResult(BaseModel):
     execution_time_ms: Optional[int] = Field(None, description="Query execution time in milliseconds")
     query_type: Optional[QueryType] = Field(None, description="Detected query type")
     sql_query: Optional[str] = Field(None, description="Generated SQL query")
+    natural_language_summary: Optional[str] = Field(None, description="Natural language interpretation of results")
     error_message: Optional[str] = Field(None, description="Error message if failed")
     warnings: Optional[List[str]] = Field(None, description="Query warnings")
 
