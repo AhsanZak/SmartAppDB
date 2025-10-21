@@ -43,6 +43,8 @@ class User(Base):
     sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
     knowledge_bases = relationship("KnowledgeBase", back_populates="user", cascade="all, delete-orphan")
     conversations = relationship("Conversation", back_populates="user", cascade="all, delete-orphan")
+    database_chat_sessions = relationship("DatabaseChatSession", back_populates="user", cascade="all, delete-orphan")
+    database_queries = relationship("DatabaseQuery", back_populates="user", cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"<User {self.email}>"

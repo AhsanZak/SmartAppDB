@@ -19,6 +19,9 @@ import ChatPage from '@/features/chat/pages/ChatPage';
 import ModelsPage from '@/features/models/pages/ModelsPage';
 import UsersAdminPage from '@/features/users/pages/UsersAdminPage';
 
+// Chat Database Pages
+import { DatabaseChatPage } from '@/features/chat-database';
+
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuthStore();
   
@@ -54,6 +57,7 @@ function AppRoutes() {
         <Route path="knowledge-bases" element={<KnowledgeBasesPage />} />
         <Route path="knowledge-bases/:id" element={<KnowledgeBaseDetailPage />} />
         <Route path="knowledge-bases/:id/chat" element={<ChatPage />} />
+        <Route path="chat-database" element={<DatabaseChatPage />} />
         <Route path="models" element={<ModelsPage />} />
         <Route path="admin/users" element={<UsersAdminPage />} />
       </Route>

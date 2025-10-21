@@ -34,7 +34,7 @@ def create_admin_user(db: Session):
     try:
         # Check if admin exists
         admin = db.query(User).filter(
-            User.role == UserRole.SUPER_ADMIN
+            User.role == UserRole.ADMIN
         ).first()
         
         if admin:
@@ -48,7 +48,7 @@ def create_admin_user(db: Session):
             password=get_password_hash("Admin@123456"),  # Change this!
             first_name="Admin",
             last_name="User",
-            role=UserRole.SUPER_ADMIN,
+            role=UserRole.ADMIN,
             status=UserStatus.ACTIVE,
             language="ar",
         )

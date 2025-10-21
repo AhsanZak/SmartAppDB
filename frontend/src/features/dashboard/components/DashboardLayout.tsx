@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/features/auth/store/authStore';
-import { Database, Home, LogOut, Brain, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { Database, Home, LogOut, Brain, ChevronLeft, ChevronRight, Users, MessageSquare } from 'lucide-react';
 
 export default function DashboardLayout() {
   const { user, logout } = useAuthStore();
@@ -23,6 +23,7 @@ export default function DashboardLayout() {
   const navItems = [
     { to: '/', icon: Home, label: 'الرئيسية' },
     { to: '/knowledge-bases', icon: Database, label: 'القواعد المعرفية' },
+    { to: '/chat-database', icon: MessageSquare, label: 'محادثة قاعدة البيانات' },
     { to: '/models', icon: Brain, label: 'نماذج AI' },
     ...(user?.role === 'ADMIN' ? [
       { to: '/admin/users', icon: Users, label: 'المستخدمون' },
